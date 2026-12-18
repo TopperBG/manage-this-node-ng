@@ -66,12 +66,10 @@ Open `localhost:3000` in your browser to see the app.
 | `APP_PORT` | from `config.json`, else `3000` | Dashboard port (overrides the config) |
 | `BASIC_AUTH_USER`, `BASIC_AUTH_PASSWORD` | from `config.json` (`app.auth`) | Basic auth credentials (override the config) |
 | `CONFIG_FILE` | `./config.json` (`/config/config.json` in Docker) | Location of the config file |
-| `PROXY_MODE` | `port` | `port`, `subdomain` or `off` (see below) |
+| `PROXY_MODE` | `port` | `port` or `off` (see below) |
 | `PROXY_PORT_BASE` | `3100` | Port mode: service with `_id` N is served on port `PROXY_PORT_BASE + N` |
 | `PROXY_PUBLIC_PORT_BASE` | `PROXY_PORT_BASE` | Port base the browser uses, if Docker maps the ports to other numbers |
 | `PROXY_BIND_ADDRESS` | all interfaces | Address the proxy ports listen on |
-| `PROXY_SUBDOMAIN_TEMPLATE` | unset | Subdomain mode: host name per service, e.g. `svc{id}.home.example.com` |
-| `AUTH_COOKIE_DOMAIN` | unset | Subdomain mode with basic auth: parent domain, e.g. `home.example.com` |
 | `PROXY_DEFAULT` | `auto` | Proxy setting for services that have none: `auto`, `always`, `never` |
 | `PROXY_IGNORE_TLS_ERRORS` | `false` | Accept self-signed certificates of the services |
 | `FRAME_CHECK_TIMEOUT_MS` | `3000` | Timeout of the automatic frame check |
@@ -97,27 +95,13 @@ The proxy passes the app through unchanged and only rewrites headers: it removes
 headers and HSTS, points redirects to itself, and re-scopes cookies to itself. The app sees itself
 at its own root, so absolute links, single-page-app routing and WebSockets keep working.
 
-### Port mode (default)
+### Port mode
 
 The service with `_id` 14 is served on `http://<dashboard host>:3114/`. The proxy ports must be
 reachable from the browser. They are same-site with the dashboard, so cookies work in the frame.
 
-Port mode serves plain http. If the dashboard is opened over https, use subdomain mode.
-
-### Subdomain mode
-
-For a dashboard behind a reverse proxy with TLS. Point a wildcard DNS name and the reverse proxy at
-the dashboard port, then set for example:
-
-```bash
-PROXY_MODE=subdomain
-PROXY_SUBDOMAIN_TEMPLATE=svc{id}.home.example.com
-AUTH_COOKIE_DOMAIN=home.example.com   # only with basic auth
-TRUST_PROXY=true
-```
-
-The service with `_id` 14 is then served on `https://svc14.home.example.com/`. Every app gets its own
-host, so cookies and local storage are fully separated.
+Port mode serves plain http. If the dashboard is opened over https, browsers block the proxied
+tabs as mixed content. Open the dashboard over http to use them, or set those services to `never`.
 
 ### Security
 
@@ -222,45 +206,9 @@ given to that user.
 
 ### Behind a reverse proxy with HTTPS
 
-In port mode the proxied services are plain http on their own ports. Browsers block them inside a
-dashboard opened over https. To serve everything over https, use [subdomain mode](#subdomain-mode):
-
-1. Create a wildcard DNS record, e.g. `*.home.example.com`, pointing to the server.
-2. Point the reverse proxy for `home.example.com` and `*.home.example.com` to port 3000. It must pass
-   the `Host` header through, and support WebSockets.
-3. Set in `docker-compose.yml`:
-
-   ```yaml
-   environment:
-     - PROXY_MODE=subdomain
-     - PROXY_SUBDOMAIN_TEMPLATE=svc{id}.home.example.com
-     - AUTH_COOKIE_DOMAIN=home.example.com
-     - TRUST_PROXY=true
-   ```
-
-4. Remove the `3101-3130` port mapping; only port 3000 is used.
-
-An nginx example:
-
-```nginx
-server {
-    listen 443 ssl;
-    server_name home.example.com *.home.example.com;
-    # ssl_certificate ...; ssl_certificate_key ...;   (a wildcard certificate)
-
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-Host $host;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_buffering off;
-        proxy_read_timeout 1h;
-    }
-}
-```
+The dashboard itself works behind a reverse proxy with TLS. Set `TRUST_PROXY=true`.
+The proxied services stay plain http on their own ports, and browsers block them inside a dashboard
+opened over https. Services that can be framed directly keep working.
 
 ### Without Compose
 
@@ -304,5 +252,5 @@ Your URLs (and passwords) are exposed in the HTML source.
 ### Known Issues
 - Problem: Nothing is displaying, Solution: Disable Adblock/uBlock and Ghostery/Privacy Badger for the website.
 - Apps whose pages contain absolute links to their own address still load those links directly.
-- Cookies whose names start with `__Secure-` or `__Host-` need https: use subdomain mode with TLS.
-- In port mode, apps on the same host share cookies with the same name. Use subdomain mode if two apps log each other out.
+- Cookies whose names start with `__Secure-` or `__Host-` need https, so they do not work through the proxy.
+- Proxied apps on the same host share cookies with the same name, so two apps can log each other out.

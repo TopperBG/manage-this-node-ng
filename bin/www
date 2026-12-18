@@ -15,8 +15,7 @@ var config   = new ConfigStore(settings).load();
 var credentials = config.credentials();
 var auth     = new Auth({
   user: credentials.user,
-  password: credentials.password,
-  cookieDomain: settings.authCookieDomain
+  password: credentials.password
 });
 var proxy    = new Proxy({
   ignoreTlsErrors: settings.proxyIgnoreTlsErrors,
@@ -45,20 +44,9 @@ function normalizePort(val) {
 
 var port = normalizePort(config.port());
 
-var server = http.createServer(function (req, res) {
-  // Subdomain mode: requests for a service host go to the proxy, everything else to the dashboard.
-  var service = services.serviceForHost(req);
-  if (service !== undefined) {
-    return services.handle(service, req, res);
-  }
-  app(req, res);
-});
+var server = http.createServer(app);
 
-server.on('upgrade', function (req, socket, head) {
-  var service = services.serviceForHost(req);
-  if (service !== undefined) {
-    return services.handleUpgrade(service, req, socket, head);
-  }
+server.on('upgrade', function (req, socket) {
   socket.destroy();
 });
 
