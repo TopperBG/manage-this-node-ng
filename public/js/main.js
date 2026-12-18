@@ -1,117 +1,101 @@
-jQuery(document).ready(function($){
-	var tabs = $('.cd-tabs');
+jQuery(function ($) {
+  'use strict';
 
-	tabs.each(function(){
-		var tab = $(this),
-			tabItems = tab.find('ul.cd-tabs-navigation'),
-			tabContentWrapper = tab.children('ul.cd-tabs-content'),
-			tabNavigation = tab.find('nav');
+  var nav = $('#navbar-main');
+  var tabItems = $('.cd-tabs-navigation');
+  var tabContent = $('.cd-tabs-content');
 
-		tabItems.on('click', 'a', function(event){
-			event.preventDefault();
-			var selectedItem = $(this);
-			if (selectedItem.attr('id') === 'settings') {
-				return;
-			}
+  function frameOf(id) {
+    return tabContent.find('li[data-content="' + id + '"]').children('iframe');
+  }
 
-			if (selectedItem.attr('id') === 'commits') {
-				return;
-			}
+  function reloadFrame(frame) {
+    var src = frame.attr('src') || frame.data('src');
+    if (src) {
+      frame.attr('src', src);
+    }
+  }
 
-			if( !selectedItem.hasClass('selected') ) {
-				var selectedTab = selectedItem.data('content'),
-					selectedContent = tabContentWrapper.find('li[data-content="'+selectedTab+'"]'),
-					slectedContentHeight = selectedContent.innerHeight();
+  function selectTab(link) {
+    var id = link.data('content');
+    var content = tabContent.find('li[data-content="' + id + '"]');
+    var frame = content.children('iframe');
 
-				selectedItem.dblclick(function() {
-					selectedContent.children('iframe').attr('src', selectedContent.children('iframe').attr('src'));
-				});
+    // Lazy load: non-default tabs load the first time they are opened.
+    if (!frame.attr('src')) {
+      frame.attr('src', frame.data('src'));
+    }
 
-				var sifsrc = selectedContent.children('iframe').attr('src');
-				if (sifsrc === undefined || sifsrc === '') {
-					selectedContent.children('iframe').attr('src', selectedContent.children('iframe').data('src'));
-				}
+    tabItems.find('a.selected').removeClass('selected');
+    link.addClass('selected');
+    content.addClass('selected').siblings('li').removeClass('selected');
 
-				tabItems.find('a.selected').removeClass('selected');
-				selectedItem.addClass('selected');
-				selectedContent.addClass('selected').siblings('li').removeClass('selected');
-				//animate tabContentWrapper height when content changes
-				tabContentWrapper.animate({
-					'height': slectedContentHeight
-				}, 200);
-			}
-		});
+    // Collapse the hamburger menu after choosing a tab on small screens.
+    $('#navCollapse.in').collapse('hide');
+  }
 
-		//hide the .cd-tabs::after element when tabbed navigation has scrolled to the end (mobile version)
-		checkScrolling(tabNavigation);
-		tabNavigation.on('scroll', function(){
-			checkScrolling($(this));
-		});
-	});
+  tabItems.on('click', 'a[data-content]', function (event) {
+    event.preventDefault();
+    var link = $(this);
+    if (!link.hasClass('selected')) {
+      selectTab(link);
+    }
+  });
 
-	$('#reload').on('click', function(){
-		var selectedFrame = $('.cd-tabs-content').find('.selected').children('iframe');
-		selectedFrame.attr('src', selectedFrame.attr('src'));
-	});
+  // Double click on a tab reloads it.
+  tabItems.on('dblclick', 'a[data-content]', function (event) {
+    event.preventDefault();
+    reloadFrame(frameOf($(this).data('content')));
+  });
 
-	$('#settings').on('click', function(){
-		$('#modalSettings').modal('show');
-	});
+  $('#reload').on('click', function (event) {
+    event.preventDefault();
+    reloadFrame(tabContent.find('li.selected').children('iframe'));
+  });
 
-	$('#commits').on('click', function(){
-		var commitModal = $('#modalCommits');
-		$.getJSON('/commits').done(function(json) {
+  $('#settings').on('click', function (event) {
+    event.preventDefault();
+    $('#modalSettings').modal('show');
+  });
 
-			var htmlData = '';
-			$.each(json, function(key, item) {
-			  htmlData = htmlData + '<li><strong>' + item.date + '</strong> - ' + item.title + ' by <strong>' + item.author + '</strong></li>';
-			});
+  $('#commits').on('click', function (event) {
+    event.preventDefault();
+    var commitModal = $('#modalCommits');
+    $.getJSON('commits').always(function (json) {
+      var list = $('<ul>');
+      $.each($.isArray(json) ? json : [], function (key, item) {
+        $('<li>')
+          .append($('<strong>').text(item.date), ' - ', document.createTextNode(item.title),
+            ' by ', $('<strong>').text(item.author))
+          .appendTo(list);
+      });
+      if (!list.children().length) {
+        list.append($('<li>').text('Could not load the changelog.'));
+      }
+      commitModal.find('.modal-body').empty().append(list);
+      commitModal.modal('show');
+    });
+  });
 
-      commitModal.find('.modal-body').html('<ul>' + htmlData + '</ul>');
-    	commitModal.modal('show');
-  	});
-	});
-
-	$(window).on('resize', function(){
-		tabs.each(function(){
-			var tab = $(this);
-			checkScrolling(tab.find('nav'));
-			tab.find('.cd-tabs-content').css('height', 'auto');
-		});
-		resizeIframe(); // Resize iframes when window is resized.
-	});
-
-	$('input[type=number][name=port]').tooltip({
+  $('input[type=number][name=port]').tooltip({
     placement: 'right',
     trigger: 'focus'
-	});
+  });
 
-	$('#submit').click(function() {
-			$('#form').submit();
-	});
+  $('#submit').on('click', function () {
+    $('#form').submit();
+  });
 
-	// var sortable = Sortable.create(sortableServices, {
-	//   handle: '.handle',
-	//   animation: 150
-	// });
+  // Make the iframes fill the window below the navigation bar.
+  function resizeIframe() {
+    var newSize = $(window).height() - nav.outerHeight();
+    $('iframe').css({ height: newSize + 'px' });
+  }
 
-	function checkScrolling(tabs){
-		var totalTabWidth = parseInt(tabs.children('.cd-tabs-navigation').width()),
-		 	tabsViewport = parseInt(tabs.width());
-		if( tabs.scrollLeft() >= totalTabWidth - tabsViewport) {
-			tabs.parent('.cd-tabs').addClass('is-ended');
-		} else {
-			tabs.parent('.cd-tabs').removeClass('is-ended');
-		}
-	}
-
-	// Measure viewport and subtract the height the navigation tabs, then resize the iframes.
-	function resizeIframe(){
-		var newSize = $(window).height() - $('nav').height();
-		$('iframe').css({ 'height': newSize + 'px' });
-	}
-
-
-	// Call resizeIframe when document is ready
-	resizeIframe();
+  $(window).on('resize', resizeIframe);
+  $('#navCollapse').on('shown.bs.collapse hidden.bs.collapse', resizeIframe);
+  if (window.ResizeObserver) {
+    new ResizeObserver(resizeIframe).observe(nav[0]);
+  }
+  resizeIframe();
 });

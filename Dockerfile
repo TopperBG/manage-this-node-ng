@@ -1,15 +1,27 @@
-FROM node:4.2
+FROM node:22-alpine
 
-RUN git clone https://github.com/NathanTheGr8/manage-this-node.git /opt/manage-this
+ENV NODE_ENV=production \
+    CONFIG_FILE=/config/config.json \
+    PROXY_MODE=port \
+    PROXY_PORT_BASE=3100
 
-WORKDIR /opt/manage-this
+RUN apk add --no-cache su-exec tini
 
-RUN npm install
+WORKDIR /opt/manage-this-node-ng
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+COPY . .
+RUN chmod +x docker-entrypoint.sh bin/www
 
 VOLUME /config
 
-RUN ln -sf /config/config.json /opt/manage-this/config.json
+# 3000: dashboard. 3101-3199: one port per proxied service (PROXY_PORT_BASE + service _id).
+EXPOSE 3000 3101-3199
 
-EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
+  CMD wget -q -O /dev/null "http://127.0.0.1:${APP_PORT:-3000}/healthz" || exit 1
 
-CMD ["npm", "start"]
+ENTRYPOINT ["/sbin/tini", "--", "/opt/manage-this-node-ng/docker-entrypoint.sh"]
+CMD ["node", "./bin/www"]

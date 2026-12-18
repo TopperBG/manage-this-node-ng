@@ -1,126 +1,145 @@
-var express      = require('express');
-var favicon      = require('serve-favicon');
-var cookieParser = require('cookie-parser');
-var bodyParser   = require('body-parser');
-var _            = require('lodash');
-var fs           = require('fs-extra');
-var Xray         = require('x-ray');
-var basicAuth    = require('basic-auth-connect');
+'use strict';
 
-var config = require(__dirname + '/lib/config');
+var path    = require('path');
+var express = require('express');
+var hbs     = require('hbs');
 
-var app = express();
-if (process.env.BASIC_AUTH_USER && process.env.BASIC_AUTH_PASSWORD) {
-  app.use(basicAuth(process.env.BASIC_AUTH_USER, process.env.BASIC_AUTH_PASSWORD));
-}
-app.set('config', config);
-app.set('views', __dirname + '/views');
-app.set('view engine', 'hbs');
-// app.use(favicon(path.join(__dirname, 'public', 'favicon.ico')));
-app.use(bodyParser.urlencoded({
-    extended: true
-}));
-app.use(bodyParser.json());
-app.use(cookieParser());
-app.use(express.static(__dirname + '/public'));
+var sortServices = require('./lib/config').sortServices;
 
-// set local variables
-app.locals.title    = config.app.title;
-app.locals.port     = config.app.port;
-app.locals.services = config.services;
-
-/*
- * GET index
- */
-app.get('/', function(req, res, next) {
-
-  var enabledServices = _.filter(res.app.locals.services, function(item) {
-    return (item.url !== undefined && item.url !== '');
-  });
-
-  res.render('index', {
-    title: res.app.locals.title,
-    enabledServices: _.sortBy(enabledServices, 'sort'),
-    allServices: _.sortBy(res.app.locals.services, 'sort')
-  });
-});
-
-/*
- * GET commits
- */
-app.get('/commits', function(req, res, next) {
-
-  var scraper = new Xray();
-  scraper('https://github.com/onedr0p/manage-this-node/commits/master',
-    '.table-list-cell',
-    [{
-      title: '.commit-title',
-      author: 'a.commit-author',
-      date: 'time'
-    }]
-  )(function(err, result){
-    var commitLog = [];
-    _.forEach(result, function(n, key) {
-
-      var commitTitle = n.title.trim();
-      commitTitle = commitTitle.replace(/[^A-Za-z 0-9 \.,\?""!@#\$%\^&\*\(\)-_=\+;:<>\/\\\|\}\{\[\]`~]+/g, '');
-
-      commitLog.push({
-        title: commitTitle.trim(),
-        author: n.author.trim(),
-        date: n.date.trim()
-      });
-    });
-
-    // send json to front-end
-    res.send(commitLog);
-  });
-});
-
-/*
- * POST settings
- */
-app.post('/', function(req, res) {
-
-  var services = [];
-  _.forEach(req.body.services, function(n, key) {
-    var _id  = n._id;
-    var name = n.name;
-    var url  = n.url;
-    var icon = n.icon;
-    var sort = n.sort || null;
-
-    var defaultPage = false;
-    if (_id == req.body.default) {
-      defaultPage = true;
+function sendCommits(repo, res) {
+  // The original scraped the GitHub web page; the API returns the same data reliably.
+  fetch('https://api.github.com/repos/' + repo + '/commits?per_page=30', {
+    headers: { 'user-agent': 'manage-this-node-ng', accept: 'application/vnd.github+json' },
+    signal: AbortSignal.timeout(10000)
+  }).then(function (r) {
+    if (!r.ok) {
+      throw new Error('GitHub API ' + r.status);
     }
+    return r.json();
+  }).then(function (commits) {
+    res.json(commits.map(function (c) {
+      return {
+        title: String(c.commit.message || '').split('\n')[0].trim(),
+        author: (c.commit.author && c.commit.author.name) || (c.author && c.author.login) || '',
+        date: (c.commit.author && c.commit.author.date) || ''
+      };
+    }));
+  }).catch(function (err) {
+    console.error('commits: ' + err.message);
+    res.status(502).json([]);
+  });
+}
 
-    services.push({
-      '_id'    : _id,
-      'name'   : name,
-      'url'    : url,
-      'icon'   : icon,
-      'sort'   : parseInt(sort, 10),
-      'default': defaultPage
+// Reject cross-origin form posts (e.g. from a proxied service on another port).
+function sameOrigin(req) {
+  var origin = req.get('origin');
+  if (!origin) {
+    return true;
+  }
+  try {
+    var allowed = [req.get('host')];
+    if (req.get('x-forwarded-host') && req.app.get('trust proxy fn')(req.socket.remoteAddress, 0)) {
+      allowed.push(req.get('x-forwarded-host').split(',')[0].trim());
+    }
+    return allowed.indexOf(new URL(origin).host) !== -1;
+  } catch (e) {
+    return false;
+  }
+}
+
+function createApp(ctx) {
+  var settings = ctx.settings;
+  var config   = ctx.config;
+  var services = ctx.services;
+  var auth     = ctx.auth;
+
+  var app = express();
+  app.disable('x-powered-by');
+  if (settings.trustProxy) {
+    var tp = settings.trustProxy;
+    app.set('trust proxy', /^\d+$/.test(tp) ? parseInt(tp, 10) : (tp === 'true' ? true : tp));
+  }
+
+  hbs.registerHelper('eq', function (a, b) { return String(a) === String(b); });
+  app.set('views', path.join(__dirname, 'views'));
+  app.set('view engine', 'hbs');
+
+  app.get('/healthz', function (req, res) { res.type('text').send('ok'); });
+
+  app.use(auth.middleware());
+
+  app.use(express.urlencoded({ extended: true, parameterLimit: 10000 }));
+  app.use(express.json());
+
+  var modules = path.join(__dirname, 'node_modules');
+  app.use('/vendor/bootstrap', express.static(path.join(modules, 'bootstrap', 'dist')));
+  app.use('/vendor/font-awesome', express.static(path.join(modules, 'font-awesome')));
+  app.use('/vendor/jquery', express.static(path.join(modules, 'jquery', 'dist')));
+  app.use('/vendor/pt-sans', express.static(path.join(modules, '@fontsource', 'pt-sans')));
+  app.use(express.static(path.join(__dirname, 'public')));
+
+  /*
+   * GET index
+   */
+  app.get('/', function (req, res, next) {
+    var all = sortServices(config.services());
+    var enabled = all.filter(function (item) {
+      return item.url !== undefined && item.url !== null && item.url !== '';
     });
+
+    Promise.all(enabled.map(function (s) {
+      return services.frameSrc(s, req).then(function (frame) {
+        return Object.assign({}, s, { frameSrc: frame.src, proxied: frame.proxied });
+      });
+    })).then(function (enabledServices) {
+      var hasDefault = enabledServices.some(function (s) { return s.default; });
+      if (!hasDefault && enabledServices.length) {
+        // Nothing marked default: show the first tab instead of an empty page.
+        enabledServices[0] = Object.assign({}, enabledServices[0], { default: true });
+      }
+      res.render('index', {
+        title: config.title(),
+        port: config.port(),
+        proxyEnabled: services.mode !== 'off',
+        enabledServices: enabledServices,
+        allServices: all.map(function (s) {
+          return Object.assign({}, s, { proxy: services.policy(s) });
+        })
+      });
+    }).catch(next);
   });
 
-  // update for session
-  res.app.locals.title    = req.body.title;
-  res.app.locals.services = services;
-
-  // write file with the follow  contents
-  fs.writeJsonSync(__dirname + '/config.json', {
-    'app': {
-      'title'   : req.body.title,
-      'port'    : req.body.port,
-      'version' : config.app.version
-    },
-    'services': services
+  /*
+   * GET commits
+   */
+  app.get('/commits', function (req, res) {
+    sendCommits(settings.commitsRepo, res);
   });
 
-  // redirect to home
-  res.redirect('back');
-});
+  /*
+   * POST settings
+   */
+  app.post('/', function (req, res, next) {
+    if (!sameOrigin(req)) {
+      return res.status(403).send('Cross-origin request rejected');
+    }
+    try {
+      config.updateFromForm(req.body || {});
+    } catch (err) {
+      return next(err);
+    }
+    services.clearChecks();
+    services.syncListeners().then(function () {
+      return services.checkAll();
+    }).catch(function (err) {
+      console.error(err);
+    });
 
-module.exports = app;
+    // redirect to home
+    res.redirect(req.get('referer') || '/');
+  });
+
+  return app;
+}
+
+module.exports = createApp;

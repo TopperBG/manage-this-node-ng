@@ -1,0 +1,23 @@
+name: manage-this-node-ng
+
+services:
+  manage-this-node-ng:
+    build: .
+    image: manage-this-node-ng:latest
+    container_name: manage-this-node-ng
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+      # One port per proxied service: PROXY_PORT_BASE + service _id (template ids are 1-15).
+      # Keep the host and container numbers the same, or set PROXY_PUBLIC_PORT_BASE.
+      - "3101-3130:3101-3130"
+    volumes:
+      - ./config:/config
+    environment:
+      # - BASIC_AUTH_USER=user
+      # - BASIC_AUTH_PASSWORD=password
+      # - APP_TITLE=My Services
+      # - PROXY_IGNORE_TLS_ERRORS=true  # services with self-signed certificates
+      # - PUID=1000
+      # - PGID=1000
+      - PROXY_DEFAULT=auto

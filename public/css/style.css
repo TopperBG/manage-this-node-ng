@@ -26,8 +26,10 @@ a:hover, a:visited, a:link, a:active
 }
 
 iframe {
+  display: block;
   width: 100%;
   height: 926px;
+  border: 0;
   background-color: #fff;
 }
 
@@ -80,9 +82,11 @@ Main components
   cursor: pointer;
 }
 
-.no-touch .cd-tabs-navigation a:hover, #reload:hover {
-  color: #f1f3f2; /* Hover text colour */
-  background-color: rgba(233, 230, 202, 0.3);
+@media (hover: hover) {
+  .cd-tabs-navigation a:hover, #reload:hover {
+    color: #f1f3f2; /* Hover text colour */
+    background-color: rgba(233, 230, 202, 0.3);
+  }
 }
 
 .cd-tabs-navigation a.selected:not(#reload) {
@@ -117,14 +121,6 @@ Main components
   -webkit-animation: cd-fade-in 0.5s;
   -moz-animation: cd-fade-in 0.5s;
   animation: cd-fade-in 0.5s;
-}
-
-.cd-tabs-content li p {
-  font-size: 14px;
-  font-size: 0.875rem;
-  line-height: 1.6;
-  color: #8493bf;
-  margin-bottom: 2em;
 }
 
 .modal {
@@ -179,10 +175,6 @@ Main components
   .cd-tabs-content li {
     padding: 0;
   }
-  .cd-tabs-content li p {
-    font-size: 16px;
-    font-size: 1rem;
-  }
 }
 
 @-webkit-keyframes cd-fade-in {
@@ -209,8 +201,42 @@ Main components
   }
   100% {
     opacity: 1;
+  }
+}
 
-    body {
-    margin: 0px;
-    padding: 0px;
+body {
+  margin: 0px;
+  padding: 0px;
+  overflow: hidden;
+}
+
+/* Compact navigation bar */
+#navbar-main {
+  min-height: 10px;
+  padding: 0;
+}
+
+#navbar-main .navbar-header {
+  margin: 2px 0;
+  padding: 2px 6px;
+}
+
+#navbar-main .navbar-nav {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0;
+  margin: 0;
+  background-color: #555;
+}
+
+/* On small screens the collapsed menu stacks vertically */
+@media only screen and (max-width: 767px) {
+  #navbar-main .navbar-nav {
+    flex-direction: column;
+  }
+}
+
+.settings-header {
+  margin: 0 0 6px 0;
+  font-weight: bold;
 }
